@@ -9,8 +9,10 @@ Usage:
 import re
 import json
 import requests
+import numpy as np
 import pandas as pd
 from bs4 import BeautifulSoup
+from datetime import time
 
 
 BASE_URL = "https://www.letour.fr"
@@ -35,21 +37,32 @@ RANKING_TYPES = {
 
 
 def parse_time(val: str) -> str:
-    """Convertit les formats de temps du Tour en HH:MM:SS."""
+    """Convertit les string de temps du Tour en temps au format HH:MM:SS."""
     val = val.strip()
     m = re.match(r"(\d+)h\s*(\d+)'\s*(\d+)''", val)
     if m:
-        return f"{int(m.group(1)):02d}:{int(m.group(2)):02d}:{int(m.group(3)):02d}"
+        return time(int(m.group(1)), int(m.group(2)), int(m.group(3)))
     m = re.match(r"(\d+)'\s*(\d+)''", val)
     if m:
-        return f"00:{int(m.group(1)):02d}:{int(m.group(2)):02d}"
+        return time(0, int(m.group(1)), int(m.group(2)))
     m = re.match(r"(\d+)''", val)
     if m:
-        return f"00:00:{int(m.group(1)):02d}"
+        return time(0, 0, int(m.group(1)))
+    return time(0, 0, 0)  # Valeur si ni bonus ni pénalité ni temps disponible
+
+def parse_points(val: str) -> int:
+    """Convertit les points en entier"""
+    val = val.strip()
+    m = re.match(r"(\d+) PT", val)
+    if m:
+        return int(m.group(1))
+    m = re.match(r"(\d+) PTS", val)
+    if m:
+        return int(m.group(1))
     return val
 
 
-def _safe_text(cols: list, index: int, default: str = "-") -> str:
+def _safe_text(cols: list, index: int, default: str = "") -> str:
     """Retourne le texte d'une cellule ou une valeur par défaut."""
     if index < len(cols):
         return cols[index].get_text(strip=True)
@@ -59,8 +72,6 @@ def _safe_text(cols: list, index: int, default: str = "-") -> str:
 def _safe_time(cols: list, index: int, strip_prefix: str = "", default: str = "-") -> str:
     """Retourne un temps parsé ou une valeur par défaut."""
     raw = _safe_text(cols, index, default)
-    if raw == default:
-        return default
     return parse_time(raw.replace(strip_prefix, "").strip())
 
 
@@ -163,7 +174,7 @@ class TourScraper:
             "team":    _safe_text(cols, 1),
             "time":     _safe_time(cols, 2),
             "gap":     _safe_time(cols, 3, strip_prefix="+ "),
-            "malus":  _safe_time(cols, 4, strip_prefix="+ ", default="0"),
+            "penalty":  _safe_time(cols, 4, strip_prefix="+ ", default="0"),
         }
 
     def _parse_row_temps(self, row) -> dict | None:
@@ -186,7 +197,7 @@ class TourScraper:
         return {
             "rank": _safe_text(cols, 0),
             "race_number":  self._extract_dossard(row, cols),
-            "points":   _safe_text(cols, 4, default="0"),
+            "points":  parse_points(_safe_text(cols, 4, default="0")),
         }
     
     def _parse_row_combatif(self, row) -> dict | None:
